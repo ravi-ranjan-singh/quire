@@ -52,6 +52,13 @@ const openSettings = () => go('#/settings');
 
 // ---------- helpers ----------
 
+const timeAgo = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : fmtDate(ms);
+};
 const fmtDate = (ms) => {
   const d = new Date(ms), now = new Date();
   const days = Math.floor((now - d) / 864e5);
@@ -69,12 +76,22 @@ function NoteName({ name }) {
 
 // ---------- app ----------
 
+// Phone-width layout (browser only): the sidebar becomes a drawer over the page, closed by default.
+const narrowQuery = matchMedia('(max-width: 760px)');
+const isNarrow = () => !isNative && narrowQuery.matches;
+// No hover on touch screens: link previews would pop up after a tap.
+const canHover = () => matchMedia('(hover: hover)').matches;
+// How often an open page asks the server whether a new sync of the notes has landed (browser only).
+const VERSION_POLL_MS = 60_000;
+
 function App() {
   const [vault, setVault] = useState(null);
   const [error, setError] = useState(null);
   const [route, setRoute] = useState(parseRoute);
   const [settings, setSettingsState] = useState(loadSettings);
-  const [sidebar, setSidebar] = useState(() => store.get('sidebar', true));
+  const [sidebar, setSidebar] = useState(() => (isNarrow() ? false : store.get('sidebar', true)));
+  const [sync, setSync] = useState(null);       // browser only: { rev, syncedAt } of the notes on the server
+  const revRef = useRef(null);
   const [palette, setPalette] = useState(null);
   const [quick, setQuick] = useState(false);
   const [lightbox, setLightbox] = useState(null);
@@ -89,10 +106,12 @@ function App() {
     try {
       const t0 = performance.now();
       const res = await fetch('api/vault', { cache: 'no-store' });
+      if (res.status === 401 && !isNative) return location.assign('login');   // web sign-in expired
       if (!res.ok) throw new Error(await res.text());
       const payload = await res.json();
       if (payload.error) throw new Error(payload.error);
       const v = buildVault(payload);
+      if (payload.rev) { revRef.current = payload.rev; setSync((s) => ({ ...s, rev: payload.rev, syncedAt: payload.syncedAt })); }
       post('log', { message: `vault: ${v.notes.size} notes loaded+indexed in ${Math.round(performance.now() - t0)}ms` });
       setVault(v);
       setError(null);
@@ -110,11 +129,34 @@ function App() {
   // Keep the native glass (which sits under the sidebar) in step with the collapse animation.
   const firstSidebar = useRef(true);
   useEffect(() => {
-    store.set('sidebar', sidebar);
+    if (!isNarrow()) store.set('sidebar', sidebar);
     post('sidebar', { open: sidebar, width: 264, animate: !firstSidebar.current });
     firstSidebar.current = false;
   }, [sidebar]);
   useEffect(() => { if (route.view === 'note') store.set('last', route.path); }, [route]);
+  // On a phone the sidebar covers the page, so picking something in it closes it.
+  useEffect(() => { if (isNarrow()) setSidebar(false); }, [route]);
+
+  // Browser mode: the server's notes are a git checkout that a timer keeps pulling. Ask (cheaply) whether the
+  // revision changed while the tab is visible, and reload the vault when it did. The native app gets FSEvents instead.
+  useEffect(() => {
+    if (isNative) return;
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch('api/version', { cache: 'no-store' });
+        if (res.status === 401) return location.assign('login');
+        if (!res.ok) return;
+        const v = await res.json();
+        setSync(v);
+        if (revRef.current && v.rev !== revRef.current) load();
+      } catch { /* offline: try again next tick */ }
+    };
+    check();
+    const timer = setInterval(check, VERSION_POLL_MS);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [load]);
 
   // After settling on a page, let WebKit release images/tiles cached from the pages left behind.
   useEffect(() => {
@@ -194,13 +236,14 @@ function App() {
 
   return (
     <div class={`app ${sidebar ? '' : 'no-sidebar'} ${isNative ? 'native' : 'web'} ${settings.progress ? '' : 'no-progress'}`}>
-      <Sidebar vault={vault} route={route} note={note} onSearch={() => command('quickOpen')} />
+      <Sidebar vault={vault} route={route} note={note} sync={sync} onSearch={() => command('quickOpen')} onReload={load} />
+      {!isNative && <div class="scrim" onClick={() => setSidebar(false)} />}
       <section class="pane">
         {!vault && !error && <div class="loading"><div class="spinner" /></div>}
         {error && route.view !== 'settings' && <ErrorView error={error} />}
         {vault && route.view === 'home' && <Home key="home" vault={vault} />}
         {vault && route.view === 'folder' && <FolderView key={'f:' + route.path} vault={vault} path={route.path} />}
-        {route.view === 'settings' && <SettingsPage key="settings" settings={settings} setSettings={setSettings} vault={vault} />}
+        {route.view === 'settings' && <SettingsPage key="settings" settings={settings} setSettings={setSettings} vault={vault} sync={sync} />}
         {vault && route.view === 'note' && (note
           ? <Reader key="reader" vault={vault} note={note} route={route} settings={settings} onLightbox={setLightbox} />
           : <NotFound path={route.path} />)}
@@ -241,7 +284,7 @@ function NotFound({ path }) {
 
 // ---------- sidebar ----------
 
-function Sidebar({ vault, route, note, onSearch }) {
+function Sidebar({ vault, route, note, sync, onSearch, onReload }) {
   const [open, setOpen] = useState(() => new Set(store.get('open', [])));
   const activeFolder = route.view === 'folder' ? route.path : note?.folder;
 
@@ -303,7 +346,8 @@ function Sidebar({ vault, route, note, onSearch }) {
         <div class="tree">{vault && renderFolder(vault.tree, 0)}</div>
       </nav>
       <div class="sidebar-foot">
-        <button class="foot-btn vault" onClick={() => post('chooseVault')} title={vault?.root}>
+        <button class="foot-btn vault" onClick={() => (isNative ? post('chooseVault') : onReload())}
+          title={isNative ? vault?.root : sync?.syncedAt ? `Synced ${timeAgo(sync.syncedAt)} · click to refresh` : 'Refresh'}>
           <Icon name="vault" /><span>{vault?.name || 'Quire'}</span>
         </button>
         <button class={`foot-btn ${route.view === 'settings' ? 'active' : ''}`} onClick={openSettings} title="Settings (⌘,)">
@@ -438,7 +482,7 @@ function Reader({ vault, note, route, settings, onLightbox }) {
   // Hover previews for internal links.
   const hoverTimer = useRef(null);
   const onOver = (e) => {
-    if (!settings.previews) return;
+    if (!settings.previews || !canHover()) return;
     const a = e.target.closest('a[data-note]');
     if (!a) return;
     clearTimeout(hoverTimer.current);

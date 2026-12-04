@@ -121,6 +121,35 @@ The terminal has no Screen Recording permission, so `screencapture` fails. Use t
 To check syntax coverage, build a throwaway vault (callouts, tables, tasks, footnotes, `![[note#section]]`) and run with
 `QUIRE_VAULT`. Never write test files into the real vault: it is git-synced via obsidian-git.
 
+## Web version (home server)
+
+The same UI also runs as a web app at **https://quire.cave.ravisingh.dev** (LAN + Tailscale), served from the Pi
+(`ravi_singh@ravi-rasp.local`, `~/stacks/quire`). Deploy with `scripts/deploy-web.sh` (builds the UI, rsyncs, installs
+the sync job, recreates the container).
+
+- `server/server.mjs`: production server, Node built-ins only. Same API as `quire://` plus `/api/version`
+  (`{rev, syncedAt}`). The vault payload is built once per git revision (read from `.git/HEAD` without spawning git),
+  gzipped in memory, served with an ETag. `/vault/<path>` refuses dot-folders and path escapes and sends a sandboxing
+  CSP. `?w=` is ignored (no image downscaling on the server yet; originals are sent).
+- Notes come from a partial clone (`--filter=blob:none`) of `ravi-ranjan-singh/knowledge-base` via a read-only deploy
+  key (`~/.ssh/quire-notes`, ssh alias `github-quire-notes`). `deploy/quire-sync.sh` (systemd `quire-sync.timer`,
+  every 10 min) does one `git ls-remote`; only when the remote moved does it fetch + `reset --hard`, then writes
+  `state/mtimes.json` (last commit time per note, since a checkout flattens file mtimes).
+- `deploy/compose.yml`: `node:22-alpine`, read-only mounts, non-root, read-only rootfs, 127.0.0.1:8090; Caddy
+  (`~/stacks/proxy/Caddyfile`, `@quire`) terminates TLS.
+- **Sign-in** (`server/auth.mjs`): one password, on when `QUIRE_PASSWORD_HASH` is set. Everything except `/login`,
+  `/logout`, `/healthz` and the home-screen icons/manifest needs the `quire_session` cookie (HMAC-signed expiry, 90 days,
+  renewed on each visit to `/`, HttpOnly, Secure behind Caddy). APIs answer 401 and the UI then goes to `login`. Failed
+  attempts: 8 per 15 min per client (X-Forwarded-For from Caddy). Change the password with
+  `scripts/set-web-password.sh`: it hashes locally (scrypt) and writes only the hash plus a fresh session secret into
+  the Pi's `~/stacks/quire/.env` (not in git), which signs every device out.
+- Browser-only UI behaviour (all behind `!isNative`): the page polls `/api/version` every 60 s while visible and
+  reloads the vault when the revision changes; under 760px the sidebar is a drawer with a scrim that closes on
+  navigation (and its open state isn't persisted); hover previews are off on touch screens (`hover: none`); the
+  sidebar's vault button refreshes instead of choosing a folder; Settings shows the last sync time and commit.
+- Mobile screenshots: headless Chrome won't go below ~500px wide, so `scripts/shot.sh` can't show phone layouts. Use
+  DevTools-protocol device emulation (`Emulation.setDeviceMetricsOverride` with `mobile: true`) instead.
+
 ## Conventions & gotchas
 
 - **The top 52px is the titlebar.** The web view runs under it (`fullSizeContentView`), and `DragStrip` covers that band

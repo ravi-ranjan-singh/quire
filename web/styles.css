@@ -1182,3 +1182,20 @@ input[type="range"] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ============================================================
+   Phone-width browsers: the sidebar becomes a drawer over the page (closed by default, closes on navigation)
+   ============================================================ */
+
+.scrim { display: none; }
+@media (max-width: 760px) {
+  html { -webkit-text-size-adjust: 100%; }
+  .web { --sidebar-w: min(84vw, 300px); }
+  .web .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; box-shadow: 0 0 40px rgba(0, 0, 0, .18); }
+  .web.no-sidebar .sidebar { box-shadow: none; }
+  .web .scrim {
+    display: block; position: fixed; inset: 0; z-index: 35;
+    background: rgba(0, 0, 0, .28); transition: opacity .3s var(--ease);
+  }
+  .web.no-sidebar .scrim { opacity: 0; pointer-events: none; }
+}

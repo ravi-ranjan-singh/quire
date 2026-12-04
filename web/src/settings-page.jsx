@@ -83,7 +83,7 @@ const SHORTCUTS = [
   ['Home', ['⇧', '⌘', 'H']], ['Reload vault', ['⌘', 'R']],
 ];
 
-export function SettingsPage({ settings: s, setSettings: set, vault }) {
+export function SettingsPage({ settings: s, setSettings: set, vault, sync }) {
   const mode = resolvedMode(s);
   const sampleHtml = useMemo(() => {
     const md = createRenderer({ depth: 0, resolveNote: (t) => (t === 'Closures' ? { path: '', title: 'Closures' } : null), resolveFile: () => null, fileUrl: (p) => p });
@@ -195,12 +195,25 @@ export function SettingsPage({ settings: s, setSettings: set, vault }) {
             <Row name="Vault" desc={vault ? `${vault.notes.size} notes` : 'Not loaded'}>
               <span class="set-path" title={vault?.root}>{vault?.root?.replace(/^\/Users\/[^/]+/, '~')}</span>
             </Row>
+            {!isNative && sync && (
+              <Row name="Synced from GitHub" desc="The server pulls new notes every 10 minutes; open pages pick them up within a minute.">
+                <span class="set-path" title={sync.rev}>
+                  {sync.syncedAt ? new Date(sync.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
+                  {sync.rev && !sync.rev.startsWith('t') ? ` · ${sync.rev.slice(0, 7)}` : ''}
+                </span>
+              </Row>
+            )}
             {isNative && (
               <Row name="Change vault" desc="Any folder of Markdown files works.">
                 <div class="btn-row">
                   <button class="btn" onClick={() => post('revealVault')}>Show in Finder</button>
                   <button class="btn primary" onClick={() => post('chooseVault')}>Choose…</button>
                 </div>
+              </Row>
+            )}
+            {!isNative && sync?.auth && (
+              <Row name="Signed in" desc="This device stays signed in for 90 days of use.">
+                <button class="btn" onClick={() => location.assign('logout')}>Sign out</button>
               </Row>
             )}
           </div>
