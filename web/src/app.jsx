@@ -253,7 +253,7 @@ function App() {
   }, [note, route.view]);
 
   return (
-    <div class={`app ${sidebar ? '' : 'no-sidebar'} ${isNative ? 'native' : 'web'} ${settings.progress ? '' : 'no-progress'}`}>
+    <div class={`app ${sidebar ? '' : 'no-sidebar'} ${isNative ? 'native' : 'web'} ${settings.progress ? '' : 'no-progress'} ${laser ? 'laser-on' : ''}`}>
       <Sidebar vault={vault} route={route} note={note} sync={sync} onSearch={() => command('quickOpen')} onReload={load} />
       {!isNative && <div class="scrim" onClick={() => setSidebar(false)} />}
       <section class="pane">

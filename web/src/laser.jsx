@@ -1,6 +1,7 @@
 // Laser pointer: press and drag to draw a glowing trail that fades about a second after it is drawn.
-// Costs nothing when off (the canvas only exists while the laser is on) and nothing at rest: the
-// animation frame loop runs only while some trail is still fading, then stops.
+// Costs nothing when off (the canvas only exists while the laser is on) and next to nothing at rest:
+// the animation frame loop runs only while some trail is still fading, and the canvas's pixel buffer
+// (~25 MB for a Retina window) is allocated on the first touch and released once the last trail fades.
 import { useEffect, useRef } from 'preact/hooks';
 
 const LIFE = 1000;          // ms a point stays visible
@@ -16,7 +17,7 @@ export function Laser({ onExit }) {
     let w = 0, h = 0, raf = 0, current = null;
     const strokes = [];
 
-    const resize = () => {
+    const allocate = () => {
       w = innerWidth; h = innerHeight;
       canvas.width = w * dpr; canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -43,7 +44,8 @@ export function Laser({ onExit }) {
         }
         if (pts.length === 1) segment(pts[0], pts[0], 5, 1 - (now - pts[0].t) / LIFE);  // a tap leaves a dot
       }
-      raf = strokes.length ? requestAnimationFrame(frame) : 0;
+      if (strokes.length) raf = requestAnimationFrame(frame);
+      else { raf = 0; canvas.width = canvas.height = 0; }      // all faded: give the pixel buffer back
     };
     const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
@@ -51,6 +53,7 @@ export function Laser({ onExit }) {
     const down = (e) => {
       if (e.button > 0) return;
       canvas.setPointerCapture(e.pointerId);
+      if (!canvas.width) allocate();
       current = [point(e)];
       strokes.push(current);
       wake();
@@ -66,7 +69,8 @@ export function Laser({ onExit }) {
       document.querySelector('.pane .reader-scroll')?.scrollBy({ left: e.deltaX, top: e.deltaY });
     };
 
-    resize();
+    canvas.width = canvas.height = 0;                 // no pixel buffer until the first touch
+    const resize = () => { if (canvas.width) allocate(); };
     addEventListener('resize', resize);
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
@@ -82,7 +86,10 @@ export function Laser({ onExit }) {
   return (
     <>
       <canvas ref={ref} class="laser" onContextMenu={(e) => { e.preventDefault(); onExit(); }} />
-      <div class="laser-hint">Laser on · draw anywhere · Esc to exit</div>
+      {/* Always-visible way out (phones have no Esc key); the toolbar button also stays clickable above the canvas. */}
+      <button class="laser-done" onClick={onExit} title="Turn off the laser (Esc or L)">
+        <i />Laser<span>Done</span>
+      </button>
     </>
   );
 }

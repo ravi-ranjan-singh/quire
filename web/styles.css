@@ -1209,15 +1209,17 @@ input[type="range"] { accent-color: var(--accent); }
   position: fixed; inset: 0; z-index: 70; width: 100%; height: 100%; touch-action: none;
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='5' fill='%23ff3b30' fill-opacity='.9'/%3E%3Ccircle cx='10' cy='10' r='8' fill='none' stroke='%23ff3b30' stroke-opacity='.35' stroke-width='2'/%3E%3C/svg%3E") 10 10, crosshair;
 }
-.laser-hint {
-  position: fixed; left: 50%; bottom: 26px; z-index: 71; pointer-events: none;
-  padding: 7px 14px; border-radius: 999px; white-space: nowrap;
-  background: color-mix(in srgb, var(--text) 85%, transparent); color: var(--bg);
-  font: 500 12.5px var(--font-ui);
-  animation: laser-hint 2.6s var(--ease) forwards;
+.laser-on .web-toolbar { z-index: 80; }   /* the laser button stays clickable above the drawing layer */
+.laser-done {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); z-index: 71;
+  transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 9px; padding: 6px 6px 6px 13px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--text) 88%, transparent); color: var(--bg);
+  font: 500 13px var(--font-ui); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .35);
+  animation: laser-in .35s var(--ease);
 }
-@keyframes laser-hint {
-  0% { opacity: 0; transform: translate(-50%, 6px); }
-  12%, 75% { opacity: 1; transform: translate(-50%, 0); }
-  100% { opacity: 0; transform: translate(-50%, 0); }
-}
+.laser-done i { width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; }
+.laser-done span { padding: 4px 11px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 18%, transparent); font-weight: 650; }
+.laser-done:hover span { background: color-mix(in srgb, var(--bg) 30%, transparent); }
+@keyframes laser-in { from { opacity: 0; transform: translate(-50%, 8px); } }

@@ -63,7 +63,9 @@ NSWindow (transparent titlebar, unified NSToolbar, fullSizeContentView, backgrou
   `|600`, note/section transclusion up to depth 2), `#tags`, `%%comments%%`, frontmatter, heading ids, code fences.
 - `web/src/laser.jsx`: laser pointer (`L` or the toolbar's scribble button, `Esc` exits). Press and drag draws a red
   trail that fades ~1 s after it is drawn. Perf rule: the canvas exists only while the laser is on, and its rAF loop
-  runs only while some trail is fading (measured: 0 frames once faded). Wheel/trackpad still scroll the note.
+  runs only while some trail is fading (measured: 0 frames once faded); the pixel buffer is allocated on the first
+  touch and released when the last trail fades. Wheel/trackpad still scroll the note. Ways out: Esc, L, the toolbar
+  button (raised above the canvas via `.laser-on`), and an always-visible "Laser · Done" pill (phones have no Esc).
 - `web/src/enhance.js`: DOM post-processing after render (callouts, figures/captions, table wrappers, find-and-flash).
 - `web/src/native.js`: bridge wrapper. Degrades to browser behaviour when not inside the app.
 - `dev-server.mjs`: Node server mirroring the `quire://` API for browser development.
