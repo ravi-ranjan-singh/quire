@@ -128,7 +128,7 @@ The same UI also runs as a web app at **https://quire.cave.ravisingh.dev** (LAN 
 the sync job, recreates the container).
 
 - `server/server.mjs`: production server, Node built-ins only. Same API as `quire://` plus `/api/version`
-  (`{rev, syncedAt}`). The vault payload is built once per git revision (read from `.git/HEAD` without spawning git),
+  (`{rev, syncedAt, settingsAt}`) and `/api/settings`. The vault payload is built once per git revision (read from `.git/HEAD` without spawning git),
   gzipped in memory, served with an ETag. `/vault/<path>` refuses dot-folders and path escapes and sends a sandboxing
   CSP. `?w=` is ignored (no image downscaling on the server yet; originals are sent).
 - Notes come from a partial clone (`--filter=blob:none`) of `ravi-ranjan-singh/knowledge-base` via a read-only deploy
@@ -143,6 +143,12 @@ the sync job, recreates the container).
   attempts: 8 per 15 min per client (X-Forwarded-For from Caddy). Change the password with
   `scripts/set-web-password.sh`: it hashes locally (scrypt) and writes only the hash plus a fresh session secret into
   the Pi's `~/stacks/quire/.env` (not in git), which signs every device out.
+- **Shared settings** (`web/src/sync.js`, `/api/settings`): in the browser the `settings` object (theme, mode, accent,
+  fonts, size …) is also stored on the server in `data/settings.json` (the container's only writable mount), so every
+  device shows the same look. The server stamps each save (`updatedAt`); `/api/version` reports `settingsAt`, and a
+  device applies the server copy when it is newer than the last one it saw. Local changes are marked `dirty` in
+  `quire.settingsSync` and pushed 700 ms after the last change (or on `pagehide`), so an offline edit still wins later.
+  Writes must be same-origin `application/json` with flat string/number/boolean values. The native app keeps its own.
 - Browser-only UI behaviour (all behind `!isNative`): the page polls `/api/version` every 60 s while visible and
   reloads the vault when the revision changes; under 760px the sidebar is a drawer with a scrim that closes on
   navigation (and its open state isn't persisted); hover previews are off on touch screens (`hover: none`); the

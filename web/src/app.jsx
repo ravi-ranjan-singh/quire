@@ -7,6 +7,7 @@ import { isNative, post, fileUrl } from './native.js';
 import { store, loadSettings, applySettings, onSystemModeChange, resolvedMode, DEFAULTS, MODES, THEMES } from './settings.js';
 import { SettingsPage, ThemeArt } from './settings-page.jsx';
 import { Icon } from './icons.jsx';
+import { createSettingsSync } from './sync.js';
 
 // Apply saved appearance before the first paint.
 applySettings(loadSettings());
@@ -96,11 +97,21 @@ function App() {
   const [quick, setQuick] = useState(false);
   const [lightbox, setLightbox] = useState(null);
 
-  const setSettings = useCallback((patch) => setSettingsState((s) => {
-    const next = typeof patch === 'function' ? patch(s) : { ...s, ...patch };
+  // Browser mode: settings are shared through the server, so every device reads the same theme and fonts.
+  const settingsSync = useMemo(() => (isNative ? null : createSettingsSync((next) => {
     store.set('settings', next);
-    return next;
-  }), []);
+    setSettingsState(next);
+  })), []);
+  useEffect(() => { settingsSync?.pull(); }, [settingsSync]);
+
+  const setSettings = useCallback((patch) => {
+    setSettingsState((s) => {
+      const next = typeof patch === 'function' ? patch(s) : { ...s, ...patch };
+      store.set('settings', next);
+      return next;
+    });
+    settingsSync?.changed();
+  }, [settingsSync]);
 
   const load = useCallback(async () => {
     try {
@@ -150,13 +161,14 @@ function App() {
         const v = await res.json();
         setSync(v);
         if (revRef.current && v.rev !== revRef.current) load();
+        if (settingsSync?.isBehind(v.settingsAt)) settingsSync.pull();
       } catch { /* offline: try again next tick */ }
     };
     check();
     const timer = setInterval(check, VERSION_POLL_MS);
     document.addEventListener('visibilitychange', check);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
-  }, [load]);
+  }, [load, settingsSync]);
 
   // After settling on a page, let WebKit release images/tiles cached from the pages left behind.
   useEffect(() => {

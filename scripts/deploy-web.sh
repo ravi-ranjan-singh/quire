@@ -25,6 +25,6 @@ $SSH "$HOST" 'set -e
   rm -f /tmp/quire-sync.sh /tmp/quire-sync.service /tmp/quire-sync.timer
   sudo systemctl daemon-reload
   sudo systemctl enable --now quire-sync.timer >/dev/null
-  cd ~/stacks/quire && touch .env && chmod 600 .env
+  cd ~/stacks/quire && touch .env && chmod 600 .env && mkdir -p data
   docker compose up -d --force-recreate --quiet-pull 2>&1 | tail -1'
 echo "Deployed → https://quire.cave.ravisingh.dev"

@@ -1,6 +1,6 @@
 # Quire web reader on the Pi: https://quire.cave.ravisingh.dev (Caddy → 127.0.0.1:8090).
 # ./app   = server + built UI (scripts/deploy-web.sh copies it)   ./vault = notes checkout (quire-sync keeps it fresh)
-# ./state = mtimes.json from quire-sync. Everything is mounted read-only; the server only reads.
+# ./state = mtimes.json from quire-sync. These are read-only; ./data (shared reader settings) is the one writable mount.
 # Sign-in: one password, set with scripts/set-web-password.sh (stored as a scrypt hash in ./.env).
 name: quire
 services:
@@ -20,6 +20,7 @@ services:
       QUIRE_VAULT: /vault
       QUIRE_WEB: /app/web
       QUIRE_MTIMES: /state/mtimes.json
+      QUIRE_DATA: /data
       QUIRE_NAME: knowledge-base
       PORT: "8090"
     ports:
@@ -28,6 +29,7 @@ services:
       - ./app:/app:ro
       - ./vault:/vault:ro
       - ./state:/state:ro
+      - ./data:/data
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8090/healthz"]
       interval: 60s

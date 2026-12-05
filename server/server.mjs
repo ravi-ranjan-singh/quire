@@ -3,7 +3,8 @@
 //
 //   GET /                     web UI (index.html, styles.css, dist/app.js, icons)
 //   GET /api/vault            every .md note with its content + the list of other files (one JSON payload)
-//   GET /api/version          { rev, syncedAt } — tiny, polled by the UI to notice a new sync
+//   GET /api/version          { rev, syncedAt, settingsAt } — tiny, polled by the UI to notice changes
+//   GET/PUT /api/settings     reader settings shared by every browser (theme, mode, fonts …), when QUIRE_DATA is set
 //   GET /vault/<path>         a file from the vault (images, PDFs …)
 //   GET /healthz              liveness
 //   GET/POST /login, /logout  password sign-in, when QUIRE_PASSWORD_HASH is set (see auth.mjs)
@@ -17,6 +18,7 @@
 //   QUIRE_MTIMES   JSON {path: unixSeconds} with each note's last commit time, written by the sync job.
 //                  A fresh checkout gives every file the same mtime, so "Recent" and note dates come from here.
 //   QUIRE_NAME     display name                          (default: vault folder name)
+//   QUIRE_DATA     writable folder for shared state (settings.json). Unset = settings stay per-browser.
 //   PORT           listen port                           (default 8080)
 //   QUIRE_PASSWORD_HASH / QUIRE_SESSION_SECRET   optional sign-in, see auth.mjs
 
@@ -35,6 +37,7 @@ const WEB = path.resolve(process.env.QUIRE_WEB || path.join(here, '..', 'web'));
 const MTIMES = process.env.QUIRE_MTIMES || '';
 const NAME = process.env.QUIRE_NAME || path.basename(VAULT);
 const PORT = +(process.env.PORT || 8080);
+const DATA = process.env.QUIRE_DATA ? path.resolve(process.env.QUIRE_DATA) : '';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -196,6 +199,61 @@ function notFound(res) {
   res.end('Not found');
 }
 
+// ---------- shared settings ----------
+
+// One JSON object for the whole reader (single user), last write wins. `updatedAt` is assigned here, so devices with
+// skewed clocks still agree on which version is newest.
+const SETTINGS_FILE = DATA && path.join(DATA, 'settings.json');
+const SETTINGS_MAX = 16 * 1024;
+let settingsCache = null;
+
+function readSettings() {
+  if (settingsCache) return settingsCache;
+  try { settingsCache = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); }
+  catch { settingsCache = { settings: null, updatedAt: 0 }; }
+  return settingsCache;
+}
+
+function writeSettings(settings) {
+  const doc = { settings, updatedAt: Math.max(Date.now(), readSettings().updatedAt + 1) };
+  const tmp = SETTINGS_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+  fs.renameSync(tmp, SETTINGS_FILE);
+  settingsCache = doc;
+  return doc;
+}
+
+const isPlainSettings = (v) => v && typeof v === 'object' && !Array.isArray(v) &&
+  Object.entries(v).every(([k, x]) => k.length <= 40 && ['string', 'number', 'boolean'].includes(typeof x) && String(x).length <= 200);
+
+function readJson(req, limit) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (d) => { body += d; if (body.length > limit) { reject(new Error('too large')); req.destroy(); } });
+    req.on('end', () => { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+async function handleSettings(req, res) {
+  const json = (status, obj) => {
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method !== 'PUT') return json(200, readSettings());
+  // Writes must be same-origin JSON: a cross-site page can't send this content type without a CORS preflight, and
+  // the session cookie is SameSite=Lax anyway.
+  const origin = req.headers.origin;
+  if (!/^application\/json\b/.test(req.headers['content-type'] || '') ||
+      (origin && new URL(origin).host !== req.headers.host)) return json(403, { error: 'forbidden' });
+  let body;
+  try { body = await readJson(req, SETTINGS_MAX); } catch { return json(400, { error: 'bad json' }); }
+  if (!isPlainSettings(body?.settings)) return json(400, { error: 'settings must be a flat object' });
+  const doc = writeSettings(body.settings);
+  return json(200, { updatedAt: doc.updatedAt });
+}
+
 // ---------- sign-in ----------
 
 // Reachable without a session: the login page itself and what a phone fetches for its home-screen icon.
@@ -290,7 +348,8 @@ const server = http.createServer(async (req, res) => {
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return notFound(res); }
   const loginPost = req.method === 'POST' && pathname === '/login' && authEnabled;
-  if (req.method !== 'GET' && req.method !== 'HEAD' && !loginPost) {
+  const settingsPut = req.method === 'PUT' && pathname === '/api/settings' && DATA;
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !loginPost && !settingsPut) {
     res.writeHead(405, { allow: 'GET, HEAD' });
     return res.end();
   }
@@ -310,9 +369,12 @@ const server = http.createServer(async (req, res) => {
       return res.end('ok');
     }
     if (pathname === '/api/version') {
-      const body = Buffer.from(JSON.stringify({ rev: currentRev(), syncedAt: syncedAt(), auth: authEnabled }));
+      const body = Buffer.from(JSON.stringify({
+        rev: currentRev(), syncedAt: syncedAt(), auth: authEnabled, ...(DATA ? { settingsAt: readSettings().updatedAt } : {}),
+      }));
       return send(req, res, 200, { body, type: 'application/json', cache: 'no-store' });
     }
+    if (pathname === '/api/settings') return DATA ? await handleSettings(req, res) : notFound(res);
     if (pathname === '/api/vault') {
       const p = await getPayload();
       return send(req, res, 200, { body: p.json, gz: p.gz, type: 'application/json', etag: p.etag });
