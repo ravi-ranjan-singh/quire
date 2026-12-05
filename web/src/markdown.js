@@ -170,7 +170,8 @@ const LANG_LABELS = {
 };
 
 export function createRenderer(ctx) {
-  const md = new MarkdownIt({ html: true, linkify: true, typographer: true, breaks: false });
+  // breaks: a single line break shows as one, as in Obsidian's editor (Live Preview), which is how the notes are written.
+  const md = new MarkdownIt({ html: true, linkify: true, typographer: true, breaks: true });
   md.use(footnote).use(taskLists, { enabled: false }).use(mark);
   wikilinkPlugin(md, ctx);
   tagPlugin(md);
