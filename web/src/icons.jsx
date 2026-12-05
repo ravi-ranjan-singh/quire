@@ -1,6 +1,7 @@
 const PATHS = {
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   sidebar: <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></>,
+  laser: <><path d="M4 20c3-1 4.5-3.5 6-6.5S13 7 16.5 6" /><circle cx="18.5" cy="5.5" r="2" /></>,
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></>,
   textformat: <><path d="M3 18 8 6l5 12M4.6 14h6.8" /><path d="M14.5 12.5c.5-1 1.6-1.5 2.9-1.5 1.8 0 3.1 1 3.1 2.8V18m0-3.2c-.7-.3-1.6-.5-2.6-.5-1.7 0-3 .8-3 2s1 1.9 2.3 1.9c1.4 0 2.6-.7 3.3-1.8" /></>,
   chevron: <path d="m9 6 6 6-6 6" />,

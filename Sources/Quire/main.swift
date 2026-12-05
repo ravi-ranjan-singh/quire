@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func zoomOut(_ sender: Any?) { send("zoomOut") }
     @objc func zoomReset(_ sender: Any?) { send("zoomReset") }
     @objc func reloadVault(_ sender: Any?) { send("reload") }
+    @objc func toggleLaser(_ sender: Any?) { send("laser") }
     @objc func setTheme(_ sender: NSMenuItem) { send("theme:\(sender.representedObject as? String ?? "auto")") }
     @objc func revealVault(_ sender: Any?) {
         if let root = vault?.root { NSWorkspace.shared.activateFileViewerSelecting([root]) }
@@ -246,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submenu("View", [
             item("Toggle Library", #selector(toggleLibrary(_:)), "s", [.command, .control]),
             item("Toggle Contents", #selector(toggleContents(_:)), "."),
+            item("Laser Pointer (L)", #selector(toggleLaser(_:))),
             item("Quick Appearance", #selector(showAppearance(_:)), "a", [.command, .shift]),
             .separator(),
             item("Larger Text", #selector(zoomIn(_:)), "+"),
@@ -278,12 +280,13 @@ extension NSToolbarItem.Identifier {
     static let forward = Self("forward")
     static let search = Self("search")
     static let contents = Self("contents")
+    static let laser = Self("laser")
     static let appearance = Self("appearance")
 }
 
 extension AppDelegate: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.library, .back, .forward, .flexibleSpace, .search, .contents, .appearance]
+        [.library, .back, .forward, .flexibleSpace, .search, .laser, .contents, .appearance]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -296,6 +299,7 @@ extension AppDelegate: NSToolbarDelegate {
             .back: ("chevron.left", "Back", #selector(goBack(_:))),
             .forward: ("chevron.right", "Forward", #selector(goForward(_:))),
             .search: ("magnifyingglass", "Search", #selector(quickOpen(_:))),
+            .laser: ("scribble", "Laser", #selector(toggleLaser(_:))),
             .contents: ("list.bullet.indent", "Contents", #selector(toggleContents(_:))),
             .appearance: ("textformat.size", "Appearance", #selector(showAppearance(_:))),
         ]

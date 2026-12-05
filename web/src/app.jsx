@@ -8,6 +8,7 @@ import { store, loadSettings, applySettings, onSystemModeChange, resolvedMode, D
 import { SettingsPage, ThemeArt } from './settings-page.jsx';
 import { Icon } from './icons.jsx';
 import { createSettingsSync } from './sync.js';
+import { Laser } from './laser.jsx';
 
 // Apply saved appearance before the first paint.
 applySettings(loadSettings());
@@ -95,6 +96,7 @@ function App() {
   const revRef = useRef(null);
   const [palette, setPalette] = useState(null);
   const [quick, setQuick] = useState(false);
+  const [laser, setLaser] = useState(false);
   const [lightbox, setLightbox] = useState(null);
 
   // Browser mode: settings are shared through the server, so every device reads the same theme and fonts.
@@ -204,6 +206,7 @@ function App() {
       case 'zoomReset': setSettings({ size: DEFAULTS.size }); break;
       case 'toggleMode': setSettings((s) => ({ ...s, mode: resolvedMode(s) === 'dark' ? 'light' : 'dark' })); break;
       case 'reload': load(); break;
+      case 'laser': setLaser((l) => !l); break;
       default:
         if (name.startsWith('theme:')) setSettings({ theme: name.slice(6) });
         if (name.startsWith('mode:')) setSettings({ mode: name.slice(5) });
@@ -219,12 +222,15 @@ function App() {
       const mod = e.metaKey || e.ctrlKey;
       const typing = /input|textarea/i.test(document.activeElement?.tagName);
       if (e.key === 'Escape') {
+        if (laser) return setLaser(false);
         if (lightbox) return setLightbox(null);
         if (palette) return setPalette(null);
         if (quick) return setQuick(false);
       }
-      if (!mod) return;
       const k = e.key.toLowerCase();
+      // L toggles the laser pointer (a plain key, so it never collides with typing in search or settings).
+      if (!mod && !e.altKey && !typing && k === 'l' && !palette && !quick) { e.preventDefault(); return command('laser'); }
+      if (!mod) return;
       if (e.shiftKey && k === 'h') { e.preventDefault(); return command('home'); }
       if (e.shiftKey && k === 'l') { e.preventDefault(); return command('toggleMode'); }
       if (e.shiftKey && k === 'a') { e.preventDefault(); return command('settings'); }
@@ -238,7 +244,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [command, lightbox, palette, quick]);
+  }, [command, lightbox, palette, quick, laser]);
 
   const note = vault && route.view === 'note' ? vault.notes.get(route.path) || vault.resolveNote(route.path) : null;
 
@@ -259,21 +265,23 @@ function App() {
         {vault && route.view === 'note' && (note
           ? <Reader key="reader" vault={vault} note={note} route={route} settings={settings} onLightbox={setLightbox} />
           : <NotFound path={route.path} />)}
-        {!isNative && <WebToolbar command={command} />}
+        {!isNative && <WebToolbar command={command} laser={laser} />}
       </section>
       {quick && <QuickPanel settings={settings} setSettings={setSettings} onClose={() => setQuick(false)} />}
       {palette && vault && <Palette vault={vault} initial={palette.q} onClose={() => setPalette(null)} />}
       {lightbox && <Lightbox src={lightbox} onClose={() => setLightbox(null)} />}
+      {laser && <Laser onExit={() => setLaser(false)} />}
     </div>
   );
 }
 
-function WebToolbar({ command }) {
+function WebToolbar({ command, laser }) {
   return (
     <div class="web-toolbar">
       <button onClick={() => command('toggleSidebar')} title="Toggle sidebar"><Icon name="sidebar" /></button>
       <span class="spacer" />
       <button onClick={() => command('quickOpen')} title="Search"><Icon name="search" /></button>
+      <button class={laser ? 'on' : ''} onClick={() => command('laser')} title="Laser pointer (L)"><Icon name="laser" /></button>
       <button onClick={() => command('toggleToc')} title="Contents"><Icon name="list" /></button>
       <button onClick={() => command('settings')} title="Appearance"><Icon name="textformat" /></button>
     </div>

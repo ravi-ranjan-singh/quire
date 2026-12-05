@@ -81,6 +81,7 @@ const SHORTCUTS = [
   ['Larger text', ['⌘', '+']], ['Smaller text', ['⌘', '−']],
   ['Light / dark', ['⇧', '⌘', 'L']], ['Quick appearance', ['⇧', '⌘', 'A']],
   ['Home', ['⇧', '⌘', 'H']], ['Reload vault', ['⌘', 'R']],
+  ['Laser pointer', ['L']], ['Exit laser', ['Esc']],
 ];
 
 export function SettingsPage({ settings: s, setSettings: set, vault, sync }) {

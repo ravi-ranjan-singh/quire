@@ -61,6 +61,9 @@ NSWindow (transparent titlebar, unified NSToolbar, fullSizeContentView, backgrou
   search, and full-text search.
 - `web/src/markdown.js`: renderer and the Obsidian syntax plugins: `[[wikilinks]]`, `![[embeds]]` (image sizes via
   `|600`, note/section transclusion up to depth 2), `#tags`, `%%comments%%`, frontmatter, heading ids, code fences.
+- `web/src/laser.jsx`: laser pointer (`L` or the toolbar's scribble button, `Esc` exits). Press and drag draws a red
+  trail that fades ~1 s after it is drawn. Perf rule: the canvas exists only while the laser is on, and its rAF loop
+  runs only while some trail is fading (measured: 0 frames once faded). Wheel/trackpad still scroll the note.
 - `web/src/enhance.js`: DOM post-processing after render (callouts, figures/captions, table wrappers, find-and-flash).
 - `web/src/native.js`: bridge wrapper. Degrades to browser behaviour when not inside the app.
 - `dev-server.mjs`: Node server mirroring the `quire://` API for browser development.
