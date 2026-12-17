@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds the web UI and deploys Quire's web reader to the home server (ravi-rasp), then restarts it.
+# Builds the web UI and deploys Quire's web reader to the home server (ravi-pc), then restarts it.
 # Safe to re-run: also (re)installs the notes sync job and the container definition.
 #   usage: scripts/deploy-web.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST=${QUIRE_HOST:-ravi_singh@ravi-rasp.local}
+HOST=${QUIRE_HOST:-ravi_singh@ravi-pc.local}
 DEST=stacks/quire
 SSH=/usr/bin/ssh   # plain `ssh` is wrapped in this shell
 
