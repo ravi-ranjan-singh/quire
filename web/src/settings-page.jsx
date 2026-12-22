@@ -182,6 +182,9 @@ export function SettingsPage({ settings: s, setSettings: set, vault, sync }) {
           <h2><Icon name="book" />Reading</h2>
           <div class="group">
             <Row name="Scale with window" desc="On big or full-screen windows, text and column grow together."><Toggle checked={s.fluid} onChange={(fluid) => set({ fluid })} /></Row>
+            <Row name="Blur sections" desc="Each section stays blurred until you click it, so you try to recall it first.">
+              <Seg value={s.reveal} options={[['off', 'Off'], ['ai', 'AI notes'], ['all', 'All notes']]} onChange={(reveal) => set({ reveal })} />
+            </Row>
             <Row name="Table of contents" desc="Section list beside the note on wide windows."><Toggle checked={s.toc} onChange={(toc) => set({ toc })} /></Row>
             <Row name="Reading progress bar"><Toggle checked={s.progress} onChange={(progress) => set({ progress })} /></Row>
             <Row name="Link previews" desc="Hover a [[link]] to peek at the note."><Toggle checked={s.previews} onChange={(previews) => set({ previews })} /></Row>

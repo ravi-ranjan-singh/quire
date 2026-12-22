@@ -2,7 +2,7 @@ import { render, Fragment } from 'preact';
 import { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } from 'preact/hooks';
 import { buildVault, searchTitles, searchContent, splitNumber } from './vault.js';
 import { createRenderer, sliceSection, escapeHtml } from './markdown.js';
-import { enhance, flashText } from './enhance.js';
+import { enhance, flashText, blurSections } from './enhance.js';
 import { isNative, post, fileUrl } from './native.js';
 import { store, loadSettings, applySettings, onSystemModeChange, resolvedMode, DEFAULTS, MODES, THEMES } from './settings.js';
 import { SettingsPage, ThemeArt } from './settings-page.jsx';
@@ -13,15 +13,74 @@ import { Laser } from './laser.jsx';
 // Apply saved appearance before the first paint.
 applySettings(loadSettings());
 
+const dayOf = (ms) => new Date(ms).toDateString();
 const progressStore = {
   all: () => store.get('progress', {}),
   set(path, p) {
     const all = store.get('progress', {});
     const prev = all[path];
-    all[path] = { p, max: Math.max(p, prev?.max || 0), t: Date.now() };
+    // n = how many times a finished note has been come back to on a later day (drives "Due for revision").
+    const n = (prev?.n || 0) + (prev && prev.max >= 0.95 && dayOf(prev.t) !== dayOf(Date.now()) ? 1 : 0);
+    all[path] = { p, max: Math.max(p, prev?.max || 0), t: Date.now(), n };
     store.set('progress', all);
   },
 };
+
+// Spaced revision: after finishing a note, come back after 1, 3, 7, 14, then every 30 days.
+const REVIEW_DAYS = [1, 3, 7, 14, 30];
+function dueForRevision(vault, progress) {
+  const now = Date.now();
+  return Object.entries(progress)
+    .filter(([p, v]) => vault.notes.has(p) && v.max >= 0.95 && !isIndex(vault.notes.get(p)))
+    .map(([p, v]) => ({ note: vault.notes.get(p), ...v, days: Math.floor((now - v.t) / 864e5), due: REVIEW_DAYS[Math.min(v.n || 0, REVIEW_DAYS.length - 1)] }))
+    .filter((r) => r.days >= r.due)
+    .sort((a, b) => (b.days - b.due) - (a.days - a.due));
+}
+
+// A folder's README / index note is its introduction, shown at the top of the folder page.
+const isIndex = (n) => /^(readme|index|_index)$/i.test(n.name);
+
+// Study mode: which notes open with their sections blurred.
+function revealOn(note, settings) {
+  const fm = note.frontmatter || {};
+  if (fm.reveal === 'false' || fm.reveal === false) return false;
+  if (fm.reveal === 'true' || fm.reveal === true) return settings.reveal !== 'off';
+  if (settings.reveal === 'all') return true;
+  return settings.reveal === 'ai' && String(fm.ai_generated) === 'true';
+}
+const revealedThisSession = new Map(); // note path → Set of section indexes opened since the app started
+
+// One renderer + HTML cache per vault snapshot, shared by the reader and folder pages.
+const renderers = new WeakMap();
+function markdownFor(vault) {
+  if (renderers.has(vault)) return renderers.get(vault);
+  const ctx = { depth: 0, current: null, resolveNote: vault.resolveNote, resolveFile: vault.resolveFile, resolveDrawing: vault.resolveDrawing, fileUrl };
+  const renderer = createRenderer(ctx);
+  ctx.renderEmbed = (target, heading) => {
+    const saved = ctx.current;
+    ctx.depth++; ctx.current = target;
+    const html = renderer.render(sliceSection(target.body, heading));
+    ctx.depth--; ctx.current = saved;
+    return html;
+  };
+  const cache = new Map();
+  const renderNote = (n, body = n.body) => { ctx.current = n; ctx.depth = 0; return renderer.render(body); };
+  const cached = (n) => {
+    if (!cache.has(n.path)) {
+      const t0 = performance.now();
+      if (cache.size >= 24) cache.delete(cache.keys().next().value);
+      cache.set(n.path, renderNote(n));
+      post('log', { message: `render ${n.path}: ${Math.round(performance.now() - t0)}ms` });
+    }
+    return cache.get(n.path);
+  };
+  const md = { renderNote, cached };
+  renderers.set(vault, md);
+  return md;
+}
+
+/** Scroll offset of an element inside a scroller (independent of positioned ancestors). */
+const topIn = (scroller, el) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
 
 // ---------- routing ----------
 
@@ -342,7 +401,7 @@ function Sidebar({ vault, route, note, sync, onSearch, onReload }) {
           </div>
         );
       })}
-      {folder.notes.map((n) => (
+      {folder.notes.filter((n) => !isIndex(n)).map((n) => (
         <div key={n.path} class={`row note ${note?.path === n.path ? 'active' : ''}`} style={{ '--depth': depth }}
           onClick={() => openNote(n.path)} title={n.title}>
           <span class="chev" />
@@ -392,40 +451,31 @@ function Reader({ vault, note, route, settings, onLightbox }) {
   const frame = useRef(0);
   const headingEls = useRef([]);
 
-  // One renderer + HTML cache per vault snapshot; navigating between notes reuses rendered HTML.
-  const md = useMemo(() => {
-    const ctx = { depth: 0, current: null, resolveNote: vault.resolveNote, resolveFile: vault.resolveFile, fileUrl };
-    const renderer = createRenderer(ctx);
-    ctx.renderEmbed = (target, heading) => {
-      const saved = ctx.current;
-      ctx.depth++; ctx.current = target;
-      const html = renderer.render(sliceSection(target.body, heading));
-      ctx.depth--; ctx.current = saved;
-      return html;
-    };
-    const cache = new Map();
-    const renderNote = (n, body = n.body) => { ctx.current = n; ctx.depth = 0; return renderer.render(body); };
-    const cached = (n) => {
-      if (!cache.has(n.path)) {
-        const t0 = performance.now();
-        if (cache.size >= 24) cache.delete(cache.keys().next().value);
-        cache.set(n.path, renderNote(n));
-        post('log', { message: `render ${n.path}: ${Math.round(performance.now() - t0)}ms` });
-      }
-      return cache.get(n.path);
-    };
-    return { renderNote, cached };
-  }, [vault]);
-
+  // Navigating between notes reuses rendered HTML (one cache per vault snapshot).
+  const md = markdownFor(vault);
   const html = useMemo(() => md.cached(note), [md, note]);
+  const blur = revealOn(note, settings);
+  const [hidden, setHidden] = useState(0); // sections still blurred
 
   useLayoutEffect(() => {
     const root = articleRef.current;
-    enhance(root);
+    enhance(root, { drawing: vault.drawing });
+    if (blur) {
+      if (!revealedThisSession.has(note.path)) revealedThisSession.set(note.path, new Set());
+      blurSections(root, revealedThisSession.get(note.path));
+    }
+    setHidden(root.querySelectorAll('.reveal-body.blurred').length);
     const els = [...root.querySelectorAll('h2, h3')].filter((h) => !h.closest('.transclusion, .callout'));
     headingEls.current = els;
     setHeadings(els.map((h) => ({ id: h.id, text: h.textContent, level: +h.tagName[1] })));
-  }, [html]);
+  }, [html, blur]);
+
+  const reveal = (el) => {
+    el.classList.remove('blurred');
+    if (el.dataset.section != null) revealedThisSession.get(note.path)?.add(+el.dataset.section);
+    setHidden(articleRef.current.querySelectorAll('.reveal-body.blurred').length);
+  };
+  const revealAll = () => articleRef.current.querySelectorAll('.blurred').forEach(reveal);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -433,7 +483,8 @@ function Reader({ vault, note, route, settings, onLightbox }) {
     const saved = progressStore.all()[note.path];
     if (route.heading) {
       const target = articleRef.current.querySelector(`[id="${CSS.escape(route.heading)}"]`);
-      el.scrollTop = target ? target.offsetTop - 80 : 0;
+      target?.closest('.blurred') && reveal(target.closest('.blurred'));
+      el.scrollTop = target ? topIn(el, target) - 80 : 0;
     } else if (route.q) {
       el.scrollTop = 0;
       requestAnimationFrame(() => flashText(articleRef.current, route.q, el));
@@ -461,13 +512,15 @@ function Reader({ vault, note, route, settings, onLightbox }) {
     const now = Date.now();
     if (now - lastSave.current > 1000) { lastSave.current = now; progressStore.set(note.path, p); }
     let current = null;
-    for (const h of headingEls.current) { if (h.offsetTop - 110 <= el.scrollTop) current = h.id; else break; }
+    for (const h of headingEls.current) { if (topIn(el, h) - 110 <= el.scrollTop) current = h.id; else break; }
     setActive((prev) => (prev === current ? prev : current));
   };
   const onScroll = () => { if (!frame.current) frame.current = requestAnimationFrame(update); };
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const onClick = (e) => {
+    const veiled = e.target.closest('.blurred');
+    if (veiled) { e.preventDefault(); return reveal(veiled); }
     const a = e.target.closest('a');
     if (a) {
       if (a.dataset.note) {
@@ -479,7 +532,10 @@ function Reader({ vault, note, route, settings, onLightbox }) {
       if (href.startsWith('#')) {
         e.preventDefault();
         const target = href.length > 1 && articleRef.current.querySelector(`[id="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`);
-        if (target) scrollRef.current.scrollTo({ top: target.offsetTop - 80, behavior: 'smooth' });
+        if (target) {
+          target.closest('.blurred') && reveal(target.closest('.blurred'));
+          scrollRef.current.scrollTo({ top: topIn(scrollRef.current, target) - 80, behavior: 'smooth' });
+        }
         return;
       }
       if (a.hasAttribute('data-external') || /^[a-z][a-z0-9+.-]*:/i.test(href)) {
@@ -510,7 +566,7 @@ function Reader({ vault, note, route, settings, onLightbox }) {
       const target = vault.notes.get(a.dataset.note);
       if (!target || target === note) return;
       const r = a.getBoundingClientRect();
-      setPreview({ note: target, html: md.renderNote(target, target.body.slice(0, 2500)), x: r.left, y: r.bottom, top: r.top });
+      setPreview({ note: target, html: md.renderNote(target, target.body.slice(0, 2500)), drawing: vault.drawing, x: r.left, y: r.bottom, top: r.top });
     }, 450);
   };
   const onOut = (e) => { if (e.target.closest('a[data-note]')) clearTimeout(hoverTimer.current); };
@@ -548,10 +604,11 @@ function Reader({ vault, note, route, settings, onLightbox }) {
               <span class="chip"><Icon name="text" />{note.words.toLocaleString()} words</span>
               <span class="chip"><Icon name="calendar" />{fmtDate(note.mtime)}</span>
               {isNative && <a class="chip" onClick={() => post('openInObsidian', { path: note.path })}><Icon name="pencil" />Edit in Obsidian</a>}
+              {blur && hidden > 0 && <a class="chip chip-reveal" onClick={revealAll} title="Each section is blurred so you can try to recall it first; click a section to open it"><Icon name="eye" />Reveal all {hidden}</a>}
             </div>
             {note.tags.length > 0 && <div class="tags">{note.tags.map((t) => <span class="tag" key={t}>#{t}</span>)}</div>}
           </div>
-          <div class="prose" ref={articleRef} onClick={onClick} onMouseOver={onOver} onMouseOut={onOut}
+          <div class="prose" key={blur ? 'study' : 'plain'} ref={articleRef} onClick={onClick} onMouseOver={onOver} onMouseOut={onOut}
             dangerouslySetInnerHTML={{ __html: html }} />
           <footer class="note-foot">
             {backlinks.length > 0 && (
@@ -589,7 +646,7 @@ function Reader({ vault, note, route, settings, onLightbox }) {
               <a key={h.id} class={`toc-item l${h.level} ${active === h.id ? 'active' : ''}`}
                 onClick={() => {
                   const el = articleRef.current.querySelector(`[id="${CSS.escape(h.id)}"]`);
-                  scrollRef.current.scrollTo({ top: el.offsetTop - 80, behavior: 'smooth' });
+                  scrollRef.current.scrollTo({ top: topIn(scrollRef.current, el) - 80, behavior: 'smooth' });
                 }}>{h.text}</a>
             ))}
           </aside>
@@ -608,7 +665,7 @@ function Preview({ preview, onClose }) {
     let top = preview.y + 8;
     if (top + r.height > innerHeight - 16) top = Math.max(16, preview.top - r.height - 8);
     setPos({ left: Math.max(16, Math.min(preview.x, innerWidth - r.width - 16)), top });
-    enhance(el.querySelector('.prose'));
+    enhance(el.querySelector('.prose'), { static: true, drawing: preview.drawing });
   }, [preview]);
   return (
     <div class="preview" ref={ref} style={{ left: pos.left + 'px', top: pos.top + 'px' }} onMouseLeave={onClose}
@@ -636,6 +693,7 @@ function Home({ vault }) {
     .map(([p, v]) => ({ note: vault.notes.get(p), ...v }));
   const [first, ...rest] = reading;
   const finished = vault.sorted.filter((n) => (progress[n.path]?.max || 0) >= 0.95).length;
+  const due = dueForRevision(vault, progress).slice(0, 6);
 
   return (
     <div class="reader-scroll">
@@ -681,6 +739,21 @@ function Home({ vault }) {
           </section>
         )}
 
+        {due.length > 0 && (
+          <section>
+            <h2 class="home-h"><Icon name="repeat" />Due for revision</h2>
+            <div class="cards">
+              {due.map(({ note, days, n }) => (
+                <a class="card" key={note.path} onClick={() => openNote(note.path)}>
+                  <span class="card-path">{note.folder.split('/').slice(-1)[0] || vault.name}</span>
+                  <span class="card-title">{note.title}</span>
+                  <span class="card-path">read {days === 1 ? 'yesterday' : `${days} days ago`}{n ? ` · revision ${n + 1}` : ''}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section>
           <h2 class="home-h"><Icon name="stack" />Collections</h2>
           <div class="collections">
@@ -721,7 +794,7 @@ function Collection({ folder, progress }) {
       <div class="col-meta">{all.length} {all.length === 1 ? 'note' : 'notes'} · {fmtMinutes(minutes)}{done > 0 && ` · ${done} read`}</div>
       <div class="col-list">
         {folder.folders.slice(0, 4).map((f) => <a key={f.path} onClick={() => openFolder(f.path)}><Icon name="folder" />{f.name}</a>)}
-        {folder.notes.slice(0, Math.max(0, 4 - folder.folders.length)).map((n) => <a key={n.path} onClick={() => openNote(n.path)}><Icon name="doc" />{n.title}</a>)}
+        {folder.notes.filter((n) => !isIndex(n)).slice(0, Math.max(0, 4 - folder.folders.length)).map((n) => <a key={n.path} onClick={() => openNote(n.path)}><Icon name="doc" />{n.title}</a>)}
       </div>
     </div>
   );
@@ -739,29 +812,48 @@ function Ring({ value, size = 28 }) {
 
 // ---------- folder ----------
 
+// Folders are matched by path. A chain of single-child folders is merged into one node (vault.js), so a path
+// that names a merged-away middle folder opens the merged node that contains it.
 function findFolder(tree, path) {
+  if (!path) return tree;
   let node = tree;
-  for (const part of path ? path.split('/') : []) {
-    node = node.folders.find((f) => f.name === part);
-    if (!node) return null;
+  while (node) {
+    if (node.path === path || node.path.startsWith(path + '/')) return node;
+    node = node.folders.find((f) => f.path === path || path.startsWith(f.path + '/') || f.path.startsWith(path + '/'));
   }
-  return node;
+  return null;
+}
+
+function FolderIntro({ vault, note }) {
+  const ref = useRef(null);
+  const html = markdownFor(vault).cached(note);
+  useLayoutEffect(() => enhance(ref.current, { drawing: vault.drawing }), [html]);
+  const onClick = (e) => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    if (a.dataset.note) { e.preventDefault(); return openNote(a.dataset.note, { heading: a.dataset.heading }); }
+    const href = a.getAttribute('href') || '';
+    if (a.hasAttribute('data-external') || /^[a-z][a-z0-9+.-]*:/i.test(href)) { e.preventDefault(); post('openExternal', { url: a.href }); }
+  };
+  return <div class="prose folder-intro" ref={ref} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function FolderView({ vault, path }) {
   const folder = findFolder(vault.tree, path);
   const progress = progressStore.all();
   if (!folder) return <NotFound path={path} />;
+  const intro = folder.notes.find(isIndex);
+  const lessons = folder.notes.filter((n) => !isIndex(n));
   const all = folderNotes(folder);
   const done = all.filter((n) => (progress[n.path]?.max || 0) >= 0.95).length;
-  const parts = path.split('/');
+  const parts = folder.path.split('/');
   return (
     <div class="reader-scroll">
       <header class="strip" />
       <div class="folder-page">
-        {parts.length > 1 && (
+        {parts.length > (folder.merged || 1) && (
           <div class="crumbs">
-            {parts.slice(0, -1).map((p, i) => (
+            {parts.slice(0, -(folder.merged || 1)).map((p, i) => (
               <Fragment key={i}><a onClick={() => openFolder(parts.slice(0, i + 1).join('/'))}>{p}</a><span class="sep">›</span></Fragment>
             ))}
           </div>
@@ -772,6 +864,7 @@ function FolderView({ vault, path }) {
           <span class="chip"><Icon name="clock" />{fmtMinutes(all.reduce((s, n) => s + n.minutes, 0))}</span>
           {done > 0 && <span class="chip"><Icon name="check" />{done} of {all.length} read</span>}
         </div>
+        {intro && <FolderIntro vault={vault} note={intro} />}
         {folder.folders.length > 0 && (
           <div class="subfolders">
             {folder.folders.map((f) => (
@@ -781,9 +874,9 @@ function FolderView({ vault, path }) {
             ))}
           </div>
         )}
-        {folder.notes.length > 0 && (
+        {lessons.length > 0 && (
           <ol class="lessons">
-            {folder.notes.map((n, i) => {
+            {lessons.map((n, i) => {
               const pr = progress[n.path];
               const { num, label } = splitNumber(n.display);
               const state = (pr?.max || 0) >= 0.95 ? 'done' : pr && pr.p > 0.02 ? 'started' : '';
@@ -792,7 +885,7 @@ function FolderView({ vault, path }) {
                   <span class="lesson-num">{state === 'done' ? <Icon name="check" /> : num || String(i + 1).padStart(2, '0')}</span>
                   <span class="lesson-body">
                     <span class="lesson-title">{n.title === n.display ? label : n.title}</span>
-                    <span class="lesson-snippet">{n.plain.slice(0, 160)}</span>
+                    <span class="lesson-snippet">{n.frontmatter.description || n.plain.slice(0, 160)}</span>
                   </span>
                   <span class="lesson-meta">{state === 'started' ? `${Math.round(pr.p * 100)}%` : `${n.minutes} min`}</span>
                 </li>

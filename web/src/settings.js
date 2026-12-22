@@ -75,11 +75,21 @@ export const DEFAULTS = {
   font: 'newyork', headingFont: 'sans', codeFont: 'sfmono',
   size: 19, leading: 1.7, width: 'normal',
   toc: true, progress: true, previews: true, justify: false, motion: true, fluid: true,
+  reveal: 'ai', // study mode: blur each section until clicked: 'off' | 'ai' (AI-written notes) | 'all'
 };
+
+// One-off overrides from the page URL (?mode=dark&reveal=off), used by the note preview script; never saved.
+const URL_KEYS = ['mode', 'theme', 'reveal', 'width', 'size'];
+function urlOverrides() {
+  const q = new URLSearchParams(location.search);
+  const out = {};
+  for (const k of URL_KEYS) if (q.has(k)) out[k] = k === 'size' ? +q.get(k) : q.get(k);
+  return out;
+}
 
 export function loadSettings() {
   const saved = store.get('settings', {});
-  return { ...DEFAULTS, ...saved };
+  return { ...DEFAULTS, ...saved, ...urlOverrides() };
 }
 
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');

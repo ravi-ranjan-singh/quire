@@ -36,8 +36,26 @@ export function buildVault(payload) {
     if (!prev || f.length < prev.length) filesByName.set(key, f);
   }
 
+  const drawings = new Map();      // Excalidraw drawings (.excalidraw.md): path → file content, rendered by sketch.js
+  const drawingsByName = new Map();
   for (const raw of payload.notes) {
-    if (/\.excalidraw\.md$/i.test(raw.path)) continue;
+    if (/\.excalidraw\.md$/i.test(raw.path)) {
+      drawings.set(raw.path, raw.content);
+      const key = basename(raw.path).toLowerCase();
+      const prev = drawingsByName.get(key);
+      if (!prev || raw.path.length < prev.length) drawingsByName.set(key, raw.path);
+      // Each drawing is also a page of its own: the drawing, searchable by the text in it.
+      const textEls = /## Text Elements\n([\s\S]*?)(?=\n#+ |\n%%|$)/.exec(raw.content)?.[1] || '';
+      const plain = textEls.replace(/\^[\w-]+/g, ' ').replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\s+/g, ' ').trim();
+      const name = stripMd(basename(raw.path));
+      const display = humanize(name.replace(/\.excalidraw$/i, ''));
+      notes.set(raw.path, {
+        path: raw.path, name, display, title: display, folder: raw.path.includes('/') ? raw.path.slice(0, raw.path.lastIndexOf('/')) : '',
+        mtime: raw.mtime, frontmatter: { reveal: 'false' }, body: `![[${raw.path}]]`, words: 0, minutes: 1, headings: [], tags: ['excalidraw'],
+        outgoing: [], linkTargets: [], plain, drawing: true,
+      });
+      continue;
+    }
     const { data, body } = parseFrontmatter(raw.content);
     const clean = stripComments(body);
     const name = stripMd(basename(raw.path));
@@ -79,6 +97,14 @@ export function buildVault(payload) {
     return files.includes(t) ? t : filesByName.get(basename(t).toLowerCase()) || null;
   };
 
+  /** `![[name.excalidraw]]`, `![[Folder/name.excalidraw.md]]` → the drawing's vault path. */
+  const resolveDrawing = (target) => {
+    if (!target) return null;
+    let t = target.replace(/^\.?\//, '');
+    if (!/\.md$/i.test(t)) t += '.md';
+    return drawings.has(t) ? t : drawingsByName.get(basename(t).toLowerCase()) || null;
+  };
+
   const backlinks = new Map();
   for (const note of notes.values()) {
     const seen = new Set();
@@ -95,7 +121,7 @@ export function buildVault(payload) {
   const sorted = [...notes.values()].sort((a, b) => naturalSort(a.path, b.path));
   return {
     name: payload.name, root: payload.root, notes, sorted, files,
-    resolveNote, resolveFile,
+    resolveNote, resolveFile, resolveDrawing, drawing: (path) => drawings.get(path),
     backlinks: (path) => (backlinks.get(path) || []).map((p) => notes.get(p)),
     tree: buildTree(sorted),
     siblings(note) {
@@ -125,8 +151,17 @@ function buildTree(sorted) {
     }
     node.notes.push(note);
   }
-  const finish = (n) => ({ ...n, folders: [...n.folders.values()].sort((a, b) => naturalSort(a.name, b.name)).map(finish) });
-  return finish(root);
+  // A folder holding nothing but one subfolder is merged with it ("AI Engineering / phases"), so a deep path
+  // doesn't cost a click per level. `merged` = how many path segments the node spans.
+  const finish = (n, isRoot) => {
+    let node = { ...n, merged: 1, folders: [...n.folders.values()].sort((a, b) => naturalSort(a.name, b.name)).map((f) => finish(f)) };
+    while (!isRoot && node.notes.length === 0 && node.folders.length === 1) {
+      const child = node.folders[0];
+      node = { ...child, name: node.name + ' / ' + child.name, merged: node.merged + child.merged };
+    }
+    return node;
+  };
+  return finish(root, true);
 }
 
 // ---------- search ----------

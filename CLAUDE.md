@@ -53,6 +53,14 @@ NSWindow (transparent titlebar, unified NSToolbar, fullSizeContentView, backgrou
 - `Sources/Quire/Debug.swift`: dev-only hooks, active only when `QUIRE_DEBUG` is set.
 - `web/src/app.jsx`: App (state, commands, shortcuts), Sidebar, Reader (TOC, scroll spy, progress, hover previews,
   prev/next, backlinks, render cache), Home, FolderView, Palette (⌘K), QuickPanel (toolbar "Aa"), Lightbox.
+- `web/src/sketch.js`: Excalidraw scenes → hand-drawn SVG with Rough.js (skeleton elements with `label` and bound
+  arrows, full exported elements, `.excalidraw.md` compressed-json via lz-string); text measured with the real font.
+- `web/src/visual.js`: ```` ```visual ```` blocks in sandboxed srcdoc frames (`allow-scripts` only, CSP blocks
+  network), theme tokens pushed in on every theme change, height reported back by postMessage.
+- `web/src/enhance.js` also mounts drawings and visuals, blurs `[!answer]` callouts, and `blurSections()` wraps each
+  `##` section for study mode (`settings.reveal`: off / ai / all; frontmatter `reveal` overrides).
+- `scripts/shot.mjs`: puppeteer-core + installed Chrome screenshots of notes (used by career-copilot's
+  `scripts/preview_note.py`). URL overrides `?mode=dark&reveal=off` apply for one load and aren't saved.
 - `web/src/settings.js`: preference model: modes, themes (with preview swatches), accents, canvases, fonts, `DEFAULTS`,
   and `applySettings()`, which writes `data-theme`/`data-mode`/`data-canvas` and CSS variables onto `<html>`.
 - `web/src/settings-page.jsx`: the full Settings page (`#/settings`, ⌘,) and the `ThemeArt` mini previews.

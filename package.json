@@ -10,15 +10,18 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "esbuild": "^0.23.1"
+    "esbuild": "^0.23.1",
+    "puppeteer-core": "^26.3.0"
   },
   "dependencies": {
     "highlight.js": "^11.10.0",
+    "lz-string": "^1.5.0",
     "markdown-it": "^14.1.0",
     "markdown-it-footnote": "^4.0.0",
     "markdown-it-mark": "^4.0.0",
     "markdown-it-task-lists": "^2.1.1",
-    "preact": "^10.24.3"
+    "preact": "^10.24.3",
+    "roughjs": "^4.6.6"
   },
   "private": true
 }

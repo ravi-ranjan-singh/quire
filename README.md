@@ -30,6 +30,21 @@ Wikilinks (`[[note]]`, `[[note#heading|alias]]`), embeds (`![[image.png | 600]]`
 callouts (`> [!tip]`, foldable `[!note]-`), `==highlights==`, `%%comments%%`, `#tags`, frontmatter,
 GFM tables and task lists, footnotes, and syntax highlighting (unlabelled code blocks are auto-detected).
 
+Beyond Obsidian:
+- **Drawings:** Excalidraw drawings render hand-drawn (Rough.js), from ```` ```excalidraw ```` JSON blocks in a note, from
+  `![[name.excalidraw]]` embeds, and as pages of their own for every `.excalidraw.md` in the vault. Dark mode inverts
+  them the way Excalidraw does.
+- **Interactive visuals:** ```` ```visual ```` blocks (an HTML fragment) run inline in a sandboxed frame that takes the
+  reader's theme, fonts and height.
+- **Study mode:** notes marked `ai_generated: true` (or every note, in Settings) open with each `##` section blurred
+  until clicked; `> [!answer]` callouts stay blurred until clicked. `reveal: false` in frontmatter opts a note out.
+- **Folder pages** show the folder's `README.md` as an introduction; single-child folder chains are merged.
+- **Due for revision** on Home: finished notes come back after 1, 3, 7, 14, then 30 days.
+
+The authoring contract for drawings and visuals lives in career-copilot's `docs/note-visuals.md`.
+`node scripts/shot.mjs --base <dev server> <note path>` screenshots notes (each drawing, each visual, the page) in
+headless Chrome to check they render.
+
 ## Shortcuts
 
 | | |

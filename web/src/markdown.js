@@ -96,7 +96,9 @@ function wikilinkPlugin(md, ctx) {
         return `<img class="embed${size ? ' sized' : ''}" src="${ctx.fileUrl(file)}${imageWidthQuery(size ? +size[1] : 0)}" data-full="${ctx.fileUrl(file)}" alt="${escapeHtml(size ? path : alias || path)}"${style} loading="lazy" decoding="async">`;
       }
       if (/\.excalidraw$|\.excalidraw\.md$/i.test(path)) {
-        return `<span class="embed-card excalidraw">✎ Excalidraw drawing · ${escapeHtml(path.replace(/\.excalidraw(\.md)?$/i, ''))}</span>`;
+        const drawing = ctx.resolveDrawing?.(path);
+        if (drawing) return `<div class="sketch-src" data-drawing="${escapeHtml(drawing)}"></div>`;
+        return `<span class="embed-card excalidraw">✎ Excalidraw drawing not found · ${escapeHtml(path.replace(/\.excalidraw(\.md)?$/i, ''))}</span>`;
       }
       if (/\.pdf$/i.test(path)) {
         const file = ctx.resolveFile(path);
@@ -181,6 +183,9 @@ export function createRenderer(ctx) {
     const t = tokens[idx];
     const info = t.info.trim().split(/\s+/)[0];
     const code = t.content.replace(/\n$/, '');
+    // Drawings and interactive visuals written in the note (career-copilot/docs/note-visuals.md); enhance.js mounts them.
+    if (info === 'excalidraw') return `<div class="sketch-src" data-scene="${escapeHtml(code)}"></div>`;
+    if (info === 'visual') return `<div class="visual" data-code="${escapeHtml(code)}"></div>`;
     const { html, lang, guessed } = highlight(code, info);
     const label = LANG_LABELS[lang] || lang;
     return `<figure class="code" data-lang="${escapeHtml(lang)}"${guessed ? ' data-guessed' : ''}>` +
