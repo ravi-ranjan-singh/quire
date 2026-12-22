@@ -130,7 +130,8 @@ To check syntax coverage, build a throwaway vault (callouts, tables, tasks, foot
 ## Web version (home server)
 
 The same UI also runs as a web app at **https://quire.cave.ravisingh.dev** (LAN + Tailscale), served from the home server
-(`ravi_singh@ravi-pc.local`, `~/stacks/quire`). Deploy with `scripts/deploy-web.sh` (builds the UI, rsyncs, installs
+(the always-on Raspberry Pi 5 `ravi-pi`, 192.168.1.50, ssh alias `ravi-pi`, `~/stacks/quire`; moved off the PC
+`ravi-pc` on 2026-12-22, see pi-server `hosts/ravi-pi/README.md`; its own Caddy serves only this name). Deploy with `scripts/deploy-web.sh` (builds the UI, rsyncs, installs
 the sync job, recreates the container).
 
 - `server/server.mjs`: production server, Node built-ins only. Same API as `quire://` plus `/api/version`

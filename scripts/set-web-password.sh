@@ -5,7 +5,7 @@
 #          printf '%s' "$PW" | scripts/set-web-password.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST=${QUIRE_HOST:-ravi_singh@ravi-pc.local}
+HOST=${QUIRE_HOST:-ravi_singh@ravi-pi}   # ssh alias → 192.168.1.50
 SSH=/usr/bin/ssh
 
 if [ -t 0 ]; then
